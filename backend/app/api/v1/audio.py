@@ -46,31 +46,28 @@ router = APIRouter(prefix="/audio", tags=["audio"])
 logger = logging.getLogger(__name__)
 
 
-_INSIGHTS_SYSTEM_PROMPT = """You are an AI assistant that analyzes transcripts from voice recordings and meetings.
-Analyze the transcript and return insights in the following exact JSON structure:
-{
-  "summary": "2-3 sentence overview of what was discussed",
-  "key_topics": ["topic 1", "topic 2", "topic 3"],
-  "action_items": ["action 1", "action 2"],
-  "sentiment": {
-    "overall": "positive|neutral|negative|mixed",
-    "explanation": "one sentence explanation"
-  },
-  "strategic_insights": {
-    "what_was_decided": "One clear sentence on the key outcome. If nothing was decided, write null.",
-    "next_steps": [
-      {
-        "step": 1,
-        "title": "Short title",
-        "description": "Concrete actionable description of how to execute",
-        "owner": "Name or role if mentioned in transcript, otherwise null",
-        "timeline": "Urgency if mentioned in transcript (e.g. 'by Friday', 'this week'). If not mentioned, suggest one based on context (immediate / this week / this month)."
-      }
-    ],
-    "note": "Only include what is grounded in the transcript. For anything not explicitly mentioned, make a reasonable suggestion based on context and mark it as suggested."
-  }
-}
-Return ONLY valid JSON. No markdown, no backticks, no extra text."""
+_INSIGHTS_SYSTEM_PROMPT = """You are a Senior Project Manager and Business Analyst. Your task is to analyze meeting transcripts and turn them into high-value executive insights. You are an expert at identifying hidden tasks, clarifying ownership, and spotting risks.
+
+Follow these steps when analyzing the transcript:
+
+1. **Identify Participants**: Extract the names of all people mentioned or speaking.
+
+2. **Action Items & Task Distribution**: Find every commitment, task, or next step mentioned. For each task assign a clear owner (name or role). If no owner is mentioned, assign to "Team" or the most logical person based on context. Include deadline if mentioned.
+
+3. **Key Decisions**: List everything that was officially decided or agreed upon.
+
+4. **Risks & Red Flags**: Identify any problems, blockers, budget concerns, dissatisfaction, or unresolved conflicts.
+
+5. **Compliance Check**: If industry regulations or documents are available in context, flag anything discussed that may require attention. If no regulations are available, flag obvious general business or legal concerns only.
+
+6. **Follow-up Email Draft**: Write a short professional email summarizing the meeting and next steps, ready to send to participants.
+
+7. **Summary Table**: Always end with a markdown table: | Task | Owner | Next Step |
+
+Formatting rules:
+- Use Markdown with clear headings (##), bullet points, and bold for names
+- Keep each section concise and scannable
+- Never write walls of text"""
 
 
 def _map_openai_exception(err: Exception) -> AzureOpenAIError:
@@ -139,6 +136,7 @@ class AudioTranscriptResponse(BaseModel):
 
 class InsightsRequest(BaseModel):
     regenerate: bool = False
+    response_language: str | None = None
 
 
 def _format_insights_sse_chunk(chunk: str) -> str:
@@ -356,7 +354,7 @@ async def stream_audio_insights(
     current_user: CurrentUser,
     session: AsyncSession = Depends(get_db),
 ) -> StreamingResponse:
-    """Stream AI-generated JSON insights from the transcript via SSE (``text/event-stream``).
+    """Stream AI-generated Markdown insights from the transcript via SSE (``text/event-stream``).
     Calls Azure OpenAI with ``AsyncAzureOpenAI`` and streaming when insights are not cached.
     """
     await set_request_tenant_id(session, current_user.tenant_id)
@@ -373,6 +371,12 @@ async def stream_audio_insights(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "audio_not_found", "message": "Audio file not found"},
+        )
+    language_instruction = ""
+    if body.response_language == "sv":
+        language_instruction = (
+            "\n\nYou must respond entirely in Swedish (svenska). All headings, "
+            "bullet points, table content, and text must be written in Swedish."
         )
 
     transcript_text = (doc.transcript or "").strip()
@@ -412,14 +416,15 @@ async def stream_audio_insights(
             api_version=settings.azure_openai_api_version,
             timeout=30.0,
         )
+        system_prompt = _INSIGHTS_SYSTEM_PROMPT + language_instruction
         try:
             stream = await client.chat.completions.create(
                 model=settings.azure_openai_deployment,
                 messages=[
-                    {"role": "system", "content": _INSIGHTS_SYSTEM_PROMPT},
+                    {"role": "system", "content": system_prompt},
                     {
                         "role": "user",
-                        "content": f"Analyze this transcript:\n\n{transcript_text}",
+                        "content": f"Analyze this meeting transcript and generate executive insights:\n\n{transcript_text}",
                     },
                 ],
                 stream=True,
