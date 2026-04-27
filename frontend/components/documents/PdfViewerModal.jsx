@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Download, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import Cookies from 'js-cookie'
 
 import { getDocumentUrlEndpoint, getDocumentViewUrl } from '@/lib/ApiSlice'
@@ -207,18 +207,6 @@ export default function PdfViewerModal({ documentId, filename, isOpen, onClose, 
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
-                {isSasUrl && objectUrl && (
-                  <a
-                    href={objectUrl}
-                    download={filename}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/8 transition-all shrink-0"
-                    title="Download"
-                  >
-                    <Download className="w-4 h-4" strokeWidth={2} />
-                  </a>
-                )}
                 <button
                   type="button"
                   onClick={close}
@@ -258,7 +246,7 @@ export default function PdfViewerModal({ documentId, filename, isOpen, onClose, 
                   )}
 
                   <iframe
-                    src={isSasUrl ? objectUrl : `${objectUrl}#toolbar=0`}
+                    src={`${objectUrl}#toolbar=0`}
                     title={filename || 'PDF document'}
                     type="application/pdf"
                     style={{ width: '100%', height: '100%', border: 'none', display: iframeLoaded ? 'block' : 'block' }}
